@@ -96,6 +96,65 @@ trigger that will ever be loaded, and no trigger can be "too slow".
 The price: on an Arty A7-100T a unit with it runs at up to about 124 MHz, and the nano FPGA takes some hundred LUTs of the
 host for its 12.
 
+## A first example: an answer that comes too late
+
+The design `verilog/examples/bus_trigger` has a bus on which the addresses 0x00 to 0x1f are read in turn. A request consists of
+`valid` and `addr`, and the slave answers 3 clocks later with `ready` and `data`. About once per second the answer of the status
+register at address 0x10 takes 14 clocks instead. We want to see this moment, and what happened before it.
+
+A comparison can only tell that there is a request to 0x10, which happens all the time. The trigger has to remember the request and
+to measure the time:
+
+```verilog
+// match 0: valid=1 addr=0x10
+// match 1: ready=1
+// count 9
+module trigger(input ck, input [3:0] m, input x, input z,
+               output trig, output store, output ld, output dec);
+  reg waiting = 0;
+  always @(posedge ck) waiting <= waiting ? !(m[1] || z) : m[0] && !m[1];
+
+  assign ld    = !waiting;
+  assign dec   = waiting;
+  assign trig  = waiting && z && !m[1];
+  assign store = 1;
+endmodule
+```
+
+`waiting` is the memory. As long as it is 0, `ld` keeps the counter at 9. It becomes 1 in the clock after the request, and then `dec`
+decrements the counter at each clock. The answer, `m[1]`, ends the waiting. If it does not come, the counter reaches 0, `z` is set
+and the trigger fires:
+
+| clock | `valid` | `ready` | `waiting` | counter | |
+|---|---|---|---|---|---|
+| 0 | 1 | 0 | 0 | 9 | the request: `m[0]` is 1 |
+| 1 | 1 | 0 | 1 | 9 | |
+| 2 | 1 | 0 | 1 | 8 | |
+| ... | | | | | a normal answer at clock 3 sets `waiting` back to 0 |
+| 10 | 1 | 0 | 1 | 0 | `z` is 1: **the trigger** |
+| 14 | 1 | 1 | | | the late answer |
+
+![The late answer, captured on an Arty A7-100T](bus_trigger.png)
+
+The trigger comes exactly 10 clocks after the request because the counter is loaded with 9: one clock passes before `waiting` is set.
+
+If the capture is started in the middle of such a request, the clocks are counted from the start of the capture, since the trigger has
+not seen the beginning of the request.
+
+If the condition is "10 clocks after the request, whatever happens", the answer is simply left out. This is `after10.v`.
+
+`third_late.v` goes one step further and ignores the first two late answers. It counts them with a register and an adder, as in any
+other Verilog code:
+
+```verilog
+  reg [1:0] n = 0;
+  wire      late = waiting && z && !m[1];
+  always @(posedge ck) if (late) n <= n + 1;
+  assign trig = late && n == 2;
+```
+
+This trigger needs 7 of the 12 lookup tables and 3 of the 4 flip-flops.
+
 ## An example, down to the bits
 
 `verilog/examples/burst.v`: keep only the rows from A up to B, and trigger on C in the sixth such burst.
@@ -177,6 +236,22 @@ What does not fit, the tool refuses with the reason:
 - `ld` or `dec` depending on more than four of: matches, `x`, `z`, flip-flops. The counter answers within the same clock, so
   this path has to stay short;
 - another clock than `ck`, latches, memories.
+
+The four flip-flops are the limit which is met first. The following table shows what the compiler accepts. The lookup tables include the
+comparison which makes the trigger:
+
+| in the trigger's Verilog | lookup tables | |
+|---|---|---|
+| 4 bit counter, `n <= n + 1` | 6 | 7 with a clear |
+| 4 bit counter which goes up and down | 7 | for example requests without an answer |
+| 4 bit adder, `n <= n + m` | 7 | adds the number given by the four matches |
+| 4 bit shift register | 5 | a condition four times in a row |
+| timing with the 16 bit counter, plus a 2 bit counter | 7 | `third_late.v`, also with a clear |
+| timing with the 16 bit counter, plus a 3 bit counter | - | does not fit: too many tables one behind the other |
+| 10 bit shift register | - | does not fit: 10 flip-flops |
+
+To wait for a number of clocks the 16 bit counter beside the fabric should be used. It does not need any flip-flop of the fabric and
+counts up to 65535, whereas a shift register would need one flip-flop per clock.
 
 A compare against another value needs one of the four matches. Less-than and greater-than are not there, only equal under a
 mask.

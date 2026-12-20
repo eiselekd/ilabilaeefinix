@@ -1,0 +1,26 @@
+set_global_assignment -name FAMILY "Cyclone IV E"
+set_global_assignment -name DEVICE EP4CE22F17C7
+set_global_assignment -name TOP_LEVEL_ENTITY bus_trigger_bemicro
+set_global_assignment -name SDC_FILE top.sdc
+set_global_assignment -name RESERVE_ALL_UNUSED_PINS_WEAK_PULLUP "AS INPUT TRI-STATED WITH WEAK PULL-UP"
+set_global_assignment -name VERILOG_FILE top.v
+set_global_assignment -name VERILOG_FILE ../../../../rtl/trace_zdomain.v
+set_global_assignment -name VERILOG_FILE ../../../../rtl/trace_jtag.v
+set_location_assignment PIN_E1 -to clk50
+set_instance_assignment -name IO_STANDARD "3.3-V LVCMOS" -to clk50
+set_location_assignment PIN_N15 -to leds[0]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[0]
+set_location_assignment PIN_K5 -to leds[1]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[1]
+set_location_assignment PIN_P9 -to leds[2]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[2]
+set_location_assignment PIN_P15 -to leds[3]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[3]
+set_location_assignment PIN_R10 -to leds[4]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[4]
+set_location_assignment PIN_L13 -to leds[5]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[5]
+set_location_assignment PIN_D1 -to leds[6]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[6]
+set_location_assignment PIN_B1 -to leds[7]
+set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to leds[7]

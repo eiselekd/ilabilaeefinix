@@ -1,5 +1,6 @@
 #!/bin/sh
-# boards.sh BOARD STEP...    BOARD: arty ice bemicro (one_domain), arty2 (two_domains on the Arty)
+# boards.sh BOARD STEP...    BOARD: arty ice bemicro (one_domain), arty2 (two_domains on the Arty),
+#   arty3 bemicro3 (bus_trigger: the loadable trigger)
 #   build     the bitstream, from the files of this tree
 #   load      onto the board (iCEstick: into its flash)
 #   capture   three captures, every row checked; the longest is kept as trace.json and trace.vcd
@@ -10,11 +11,13 @@
 set -e
 E=$(cd "$(dirname "$0")" && pwd); R=$(dirname "$E"); HOST=$(dirname "$R")/host; b=$1; shift
 case $b in
-    arty)    x=one_domain; D=$E/$x/board/arty; bit=top.bit; src="build.tcl top.xdc"; rtl="trace_zdomain trace_uart"; arg="--when t0.counter=0x40 --post t0=500"; mhz=50;;
-    ice)     x=one_domain; D=$E/$x/board/ice; bit=top.bin; src="build.sh top.pcf"; rtl="trace_small trace_uart"; arg="--when t0.counter=0x40 --post t0=100"; mhz=50.25;;
-    bemicro) x=one_domain; D=$E/$x/board/bemicro; bit=top.sof; src="build.sh top.qpf top.qsf top.sdc"; rtl="trace_zdomain trace_jtag"; arg="--when t0.counter=0x40 --post t0=500"; mhz=50;;
-    arty2)   x=two_domains; D=$E/$x/board/arty; bit=top.bit; src="build.tcl top.xdc"; rtl="trace_domain trace_zdomain trace_uart"; arg="--post slow=500 --post fast=900"; mhz=;;
-    *) sed -n '2,10s/^# \{0,1\}//p' "$0"; exit 2;;
+    arty)    x=one_domain; D=$E/$x/board/arty; bit=top.bit; src="build.tcl top.xdc"; rtl="trace_zdomain trace_uart"; arg="--when t0.counter=0x40 --post t0=500"; chk=50;;
+    ice)     x=one_domain; D=$E/$x/board/ice; bit=top.bin; src="build.sh top.pcf"; rtl="trace_small trace_uart"; arg="--when t0.counter=0x40 --post t0=100"; chk=50.25;;
+    bemicro) x=one_domain; D=$E/$x/board/bemicro; bit=top.sof; src="build.sh top.qpf top.qsf top.sdc"; rtl="trace_zdomain trace_jtag"; arg="--when t0.counter=0x40 --post t0=500"; chk=50;;
+    arty2)   x=two_domains; D=$E/$x/board/arty; bit=top.bit; src="build.tcl top.xdc"; rtl="trace_domain trace_zdomain trace_uart"; arg="--post slow=500 --post fast=900"; chk=;;
+    arty3)   x=bus_trigger; D=$E/$x/board/arty; bit=top.bit; src="build.tcl top.xdc"; rtl="trace_zdomain trace_uart"; arg="--post bus=100"; chk=;;
+    bemicro3) x=bus_trigger; D=$E/$x/board/bemicro; bit=top.sof; src="build.sh top.qpf top.qsf top.sdc"; rtl="trace_zdomain trace_jtag"; arg="--post bus=100"; chk=;;
+    *) sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 2;;
 esac
 fail() { echo "$b: FAILED: $*"; exit 1; }
 usb() { for d in /sys/bus/usb/devices/*; do [ "$(cat "$d/$1" 2>/dev/null)" = "$2" ] && { echo "$d"; return; }; done; fail "no USB device with $1 $2"; }
@@ -33,23 +36,24 @@ build)
         grep -q 'All user specified timing constraints are met' "$B/timing.rpt" || fail "timing not met"
         grep -A6 'Design Timing Summary' "$B/timing.rpt" | tail -1 | awk '{print "worst slack " $1 " ns"}';;
     ice) sh "$B/build.sh" 2>&1 | grep -E 'ICESTORM_LC|Max freq' | tail -1;;
-    bemicro) $QUARTUS_WRAP sh "$B/build.sh"; grep -q '^Slack : -' "$B/top.sta.summary" && fail "timing not met";;
+    bemicro*) $QUARTUS_WRAP sh "$B/build.sh"; grep -q '^Slack : -' "$B/top.sta.summary" && fail "timing not met";;
     esac
     [ -s "$B/$bit" ] || fail "no bitstream"; cp "$B/$bit" "$D/"; echo "$b: $bit built";;
 load) case $b in
     arty*) d=$(usb serial "${ARTY_SERIAL:?the Arty\'s USB serial number}"); "${OFL:-openFPGALoader}" -c digilent --busdev-num "$(at "$d" :)" top.bit > "$W/log" 2>&1 || fail "$(tail -1 "$W/log")";;
     ice) d=$(usb manufacturer Lattice); iceprog -d "d:$(at "$d" /)" top.bin > "$W/log" 2>&1 && grep -q 'VERIFY OK' "$W/log" || fail "$(tail -1 "$W/log")"; sleep 1;;
-    bemicro) cp top.sof "$W/"; $QUARTUS_WRAP "${QUARTUS_ROOTDIR:+$QUARTUS_ROOTDIR/bin/}quartus_pgm" -m JTAG -o "P;$W/top.sof@1" > "$W/log" 2>&1 || fail "$(grep -m1 Error "$W/log" || tail -1 "$W/log")";;
+    bemicro*) cp top.sof "$W/"; $QUARTUS_WRAP "${QUARTUS_ROOTDIR:+$QUARTUS_ROOTDIR/bin/}quartus_pgm" -m JTAG -o "P;$W/top.sof@1" > "$W/log" 2>&1 || fail "$(grep -m1 Error "$W/log" || tail -1 "$W/log")";;
     esac; echo "$b: loaded";;
 capture)
     for k in 1 2 3; do
+        [ $x = bus_trigger ] && { chk=$(echo after10 third_late noanswer | cut -d' ' -f$k); trg="--trigger bus=../../$chk.v"; }      # a trigger each; noanswer is kept
         case $b in
-        bemicro) $QUARTUS_WRAP timeout 100 python3 -I -B "$HOST/trace_host.py" --run "python3 -I -B $HOST/jtag_line.py" -m manifest.json capture $arg --csv "$W/$k.csv" --vcd "$W/$k.vcd" --raw "$W/$k.json" > "$W/out" 2>&1 || fail "$(tail -1 "$W/out")";;
+        bemicro*) $QUARTUS_WRAP timeout 100 python3 -I -B "$HOST/trace_host.py" --run "python3 -I -B $HOST/jtag_line.py" -m manifest.json capture $arg $trg --csv "$W/$k.csv" --vcd "$W/$k.vcd" --raw "$W/$k.json" > "$W/out" 2>&1 || fail "$(tail -1 "$W/out")";;
         *) [ $b = ice ] && d=$(usb manufacturer Lattice) || d=$(usb serial "${ARTY_SERIAL:?}")
-           timeout 100 python3 -I -B "$HOST/trace_host.py" --serial "/dev/$(ls "$d":1.1 | grep ttyUSB):115200" -m manifest.json capture $arg --csv "$W/$k.csv" --vcd "$W/$k.vcd" --raw "$W/$k.json" > "$W/out" 2>&1 || fail "$(tail -1 "$W/out")";;
+           timeout 100 python3 -I -B "$HOST/trace_host.py" --serial "/dev/$(ls "$d":1.1 | grep ttyUSB):115200" -m manifest.json capture $arg $trg --csv "$W/$k.csv" --vcd "$W/$k.vcd" --raw "$W/$k.json" > "$W/out" 2>&1 || fail "$(tail -1 "$W/out")";;
         esac
-        python3 -I -B "$E/$x/check.py" "$W/$k.csv" $mhz || fail "capture $k"
-    done; k=$(wc -l "$W"/?.csv | grep -v total | sort -n | tail -1 | sed 's#.*/\(.\)\.csv#\1#')           # the longest
+        python3 -I -B "$E/$x/check.py" "$W/$k.csv" $chk || fail "capture $k"
+    done; k=$(wc -l "$W"/?.csv | grep -v total | sort -n | tail -1 | sed 's#.*/\(.\)\.csv#\1#'); [ $x = bus_trigger ] && k=3           # the longest
     cp "$W/$k.json" trace.json; cp "$W/$k.vcd" trace.vcd;;
 sums) (for u in $rtl; do echo "../../../../rtl/$u.v"; done; for f in top.v $src $bit manifest.json trace.json trace.vcd; do echo "$f"; done) | xargs sha256sum > SHA256SUMS; echo "$b: $(wc -l < SHA256SUMS) sums";;
 check) sha256sum -c --quiet SHA256SUMS || fail "the files are not those the bitstream was built from"

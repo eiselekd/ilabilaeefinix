@@ -1,0 +1,7 @@
+{"rck_hz": 50000000, "units": [
+  {"name": "bus", "id": 723317812, "signals": [
+    {"name": "valid", "width": 1},
+    {"name": "ready", "width": 1},
+    {"name": "addr", "width": 8},
+    {"name": "data", "width": 8},
+    {"name": "faults", "width": 4}]}]}

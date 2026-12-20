@@ -115,9 +115,111 @@ explains the format with the bytes of a real capture.
 
 `trace_domain` compares the signals with one value, in which each bit can be ignored. `trace_zdomain` contains a tiny FPGA with 12
 lookup tables and 4 flip-flops, four comparators and a 16 bit counter. The host program compiles a trigger written in Verilog with
-yosys and loads it in this FPGA in the FPGA, so your design does not have to be compiled again. It is enough for conditions such as
-"the third write to this address" or "a request without an answer within 200 clocks", and to record only the interesting phases of
-a long run (`verilog/examples/burst.v`). See `doc/trigger.md`.
+yosys and loads it in this FPGA in the FPGA, so your design does not have to be compiled again.
+
+The example `verilog/examples/bus_trigger` shows what this is good for. A master reads a status register at address 0x10 again and
+again. The answer normally comes after 3 clocks, but about once per second it takes 14 clocks. This fault cannot be found with a
+comparison, because no single clock looks wrong. The following trigger waits for a request to address 0x10 and fires when there is
+still no answer 10 clocks later:
+
+```
+// match 0: valid=1 addr=0x10
+// match 1: ready=1
+// count 9
+module trigger(input ck, input [3:0] m, input x, input z,
+               output trig, output store, output ld, output dec);
+  reg waiting = 0;
+  always @(posedge ck) waiting <= waiting ? !(m[1] || z) : m[0] && !m[1];
+
+  assign ld    = !waiting;
+  assign dec   = waiting;
+  assign trig  = waiting && z && !m[1];
+  assign store = 1;
+endmodule
+```
+
+The comments define the comparators and the start value of the counter. `m[0]` and `m[1]` are the results of the comparisons, `ld` and
+`dec` load and decrement the counter, and `z` is set when it has reached zero. This trigger uses 3 of the 12 lookup tables and one of
+the 4 flip-flops. It is loaded when the capture is started:
+
+```
+$ host/trace_host.py --serial /dev/ttyUSB1:115200 -m manifest.json capture --trigger bus=noanswer.v --post bus=100 --vcd out.vcd
+```
+
+![The late answer in GTKWave](doc/bus_trigger.png)
+
+The capture was made on an Arty A7-100T. The first requests are answered after 3 clocks. The request to address 0x10 at the marker is
+not, so the trigger fires 10 clocks (200 ns) later, and the answer finally comes after 14 clocks. The buffer contained 7432 samples
+with 1237 requests, of which this one was late.
+
+Two more triggers are provided with this example. `after10.v` fires 10 clocks after the request in any case. `third_late.v` counts the
+late answers in a register of its own and fires at the third one. `doc/trigger.md` explains how the triggers work and what fits in
+the small FPGA.
+
+## Running the trigger example step by step
+
+This section runs the example above on an Arty A7-100T, from the board in its box to the waveform. The bitstream is provided, so
+no FPGA tools are needed.
+
+```
+  +--------------------- Arty A7-100T ----------------------+          +------------- PC -------------+
+  |                                                         |          |                              |
+  |  bus master  --+                                        |          |  trace_host.py               |
+  |  and slave     |  valid, ready,     trace     trace     |   USB    |    trigger.py + yosys        |
+  |  (top.v)       +--addr, data,  -->  _zdomain   _uart  <-+----------+->  manifest.json: the names  |
+  |                   faults                                |  cable   |    out.vcd  -->  GTKWave     |
+  +---------------------------------------------------------+          +------------------------------+
+```
+
+The board is connected to the PC with a single micro USB cable on the connector J10. It powers the board, loads the bitstream and
+carries the UART, so there is nothing else to wire. On the PC you need Python 3.8 or later, openFPGALoader to load the bitstream,
+yosys to compile the trigger and GTKWave to look at the result. On Linux your user must also be allowed to open the serial port,
+which usually means being a member of the group `dialout`.
+
+First, load the bitstream. It is kept until the board is switched off:
+
+```
+$ cd verilog/examples/bus_trigger
+$ openFPGALoader -b arty_a7_100t board/arty/top.bit
+```
+
+The design starts at once. The four LEDs show in binary how many late answers there have been, so they count up about every 1.3
+seconds. If they do, the bitstream is running.
+
+Then find the serial port. The Arty creates two of them: the first one belongs to the JTAG interface and the second one, whose name
+contains `if01`, is the UART. Here it is `/dev/ttyUSB2`:
+
+```
+$ ls -l /dev/serial/by-id
+... usb-Digilent_Digilent_USB_Device_...-if00-port0 -> ../../ttyUSB1
+... usb-Digilent_Digilent_USB_Device_...-if01-port0 -> ../../ttyUSB2
+```
+
+The rest is done with the host program. This is a complete session:
+
+![A session in a terminal: info, capture, check](doc/session.png)
+
+The command `info` only asks the trace units who they are, so it is a good test of the connection. It shows one unit called `bus`.
+The number after `id` is the parameter `ID` of the unit in `top.v`, and the host program uses it to find the names of the signals in
+`manifest.json`. The buffer has 1024 words for samples of 32 bits (the 22 signals used here are rounded up). `trigger 1` means that
+a trigger can be loaded, `compression 2` that repeated sequences are compressed, and `state 15` that a capture has been made before
+and is finished. A board which has just been loaded shows `state 0`. If there is no reply, the port is usually the wrong one.
+
+The command `capture` does all the rest. It compiles `noanswer.v` with yosys, loads the result in the small FPGA of the unit called
+`bus` and starts the recording. The unit then waits for a late answer, which takes up to 1.3 seconds here, records 100 more samples
+because of `--post bus=100` and stops. The host program reads the buffer, decompresses it and writes the files. In this session it
+received 7689 samples, which is 154 microseconds of the bus at 50 MHz. The trigger is at sample 7588, so nearly all of them show what
+happened before the fault. The numbers are a little different each time.
+
+The program `check.py` belongs to the example. It reads the CSV file and verifies every sample and the position of the trigger, which
+is useful to test a new board. Finally, `gtkwave out.vcd` opens the waveform. Add the signals of `bus` to the window and go to the
+place where `addr` is 10 and `ready` stays low, as in the picture of the previous section.
+
+To try another trigger, replace `noanswer.v` with `third_late.v` or with a file of your own and run the `capture` command again. The
+bitstream stays as it is. To rebuild the bitstream itself, run `vivado -mode batch -source build.tcl` in `board/arty`.
+
+On the BeMicro SDK the USB-Blaster replaces the UART. The commands are the same, except that `--serial` is replaced with
+`--run ../../../host/jtag_line.py`. `verilog/examples/README.md` gives the details for each board.
 
 ## Supported boards
 
