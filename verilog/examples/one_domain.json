@@ -1,0 +1,5 @@
+{"rck_hz": 100000000,
+ "units": [{"name": "t0", "id": 1, "signals": [
+     {"name": "enable",  "width": 1},
+     {"name": "counter", "width": 32},
+     {"name": "signal0", "width": 1}]}]}

@@ -1,0 +1,3 @@
+{"rck_hz": 100000000,
+ "units": [{"name": "a", "id": 10, "signals": [{"name": "count", "width": 20}, {"name": "copy", "width": 16}]},
+           {"name": "b", "id": 11, "signals": [{"name": "low", "width": 8}, {"name": "top", "width": 1}]}]}

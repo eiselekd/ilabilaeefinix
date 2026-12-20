@@ -1,0 +1,8 @@
+set_io clk12 21
+set_io uart_rx 9
+set_io uart_tx 8
+set_io leds[0] 99
+set_io leds[1] 98
+set_io leds[2] 97
+set_io leds[3] 96
+set_io leds[4] 95

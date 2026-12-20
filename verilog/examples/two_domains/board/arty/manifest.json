@@ -1,0 +1,7 @@
+{"rck_hz": 70000000, "units": [
+  {"name": "slow", "id": 2089859785, "signals": [
+    {"name": "count", "width": 12},
+    {"name": "wrap", "width": 1}]},
+  {"name": "fast", "id": 151120466, "signals": [
+    {"name": "run", "width": 1},
+    {"name": "count", "width": 8}]}]}
