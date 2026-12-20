@@ -100,6 +100,8 @@ slow: 1024 rows, trigger at row 523, clock 30.000 MHz
 fast: 12003 rows, trigger at row 11102, 1.0 x the buffer's bits, clock 50.000 MHz
 ```
 
+![The event in both domains, in GTKWave](two_domains.png)
+
 Two events closer together than the arming takes can still hit the units one event apart; then capture again.
 
 Measured on an Arty A7-100T with counters at 30 and 50 MHz and the readout at 70 MHz: in three captures the event stood 110 to
