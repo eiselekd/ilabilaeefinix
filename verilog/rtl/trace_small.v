@@ -15,25 +15,7 @@
 /* verilator lint_off WIDTH */
 /* verilator lint_off UNUSED */
 /* verilator lint_off PINCONNECTEMPTY */
-module trace_ram #(
-  parameter W = 10,
-  parameter DEPTH = 256,
-  parameter AW = 8
-) (
-  input  wire ck,
-  input  wire we,
-  input  wire [AW-1:0] wa,
-  input  wire [W-1:0] wd,
-  input  wire rck,
-  input  wire [AW-1:0] ra,
-  output reg  [W-1:0] q
-);
-  (* ram_style = "block" *) reg [W-1:0] m [0:DEPTH-1];
-
-  always @(posedge ck) if (we) m[wa] <= wd;
-
-  always @(posedge rck) q <= m[ra];
-endmodule
+// needs trace_ram.v
 
 // a trace unit for signals of the readout's own clock: plain rows, the same frames as trace_domain
 module trace_small #(
@@ -56,12 +38,12 @@ module trace_small #(
   input  wire ro_ready
 );
   localparam AW = $clog2(DEPTH);
-  localparam QB = (W+7)/8;
+  localparam QB = (W + 7)/8;   // bytes of a row
   localparam CB = 2*QB;   // bytes of the trigger's settings: value, then mask
-  localparam LM = CB + 1;   // where the count of argument bytes stops
-  localparam LW = $clog2(CB+2);
   localparam MB = 6 - $clog2(QB);
-  localparam MR = 1 << MB;
+  localparam MR = 1 << MB;   // a DATA frame ends before a row whose number MR divides
+  localparam LW = $clog2(CB+2);
+  localparam LM = CB + 1;   // where the count of argument bytes stops
   localparam [7:0] AW_8 = AW;
   localparam ERR_UNKNOWN = 1, ERR_ARMED = 2, ERR_EMPTY = 3, ERR_LENGTH = 4;
   localparam OP_INFO = 0, OP_LOAD = 1, OP_ARM = 2, OP_FORCE = 3, OP_DISARM = 4, OP_SEND = 5;
@@ -130,7 +112,7 @@ module trace_small #(
     else if (live) t1 <= tb;
   end
 
-  wire hit = x1 && ((r1 ^ cfg[W-1:0]) & cfg[8*QB+W-1:4*CB]) == 0;
+  wire hit = x1 && ((r1 ^ cfg[W-1:0]) & cfg[W+8*QB-1:8*QB]) == 0;
   wire [AW:0] rows = {full, full ? {AW{1'b0}} : wp};
   wire own = pinfo || perr != 0 || phead || pdata;
   wire [7:0] t1b = n[1:0] == 0 ? t1[7:0] : (n[1:0] == 1 ? t1[15:8] : (n[1:0] == 2 ? t1[23:16] : t1[31:24]));
@@ -139,7 +121,7 @@ module trace_small #(
   wire fin = n == (kind == 0 ? 5'd12 : (kind == 1 ? 5'd19 : 5'd4));
   wire eor = bi == QB-1;
   wire [15:0] k16 = k;
-  wire eof = eor && (k16[MB-1:0] == (MR-1) || k + 1'b1 == rows);
+  wire eof = eor && (k16[MB-1:0] == MR-1 || k + 1'b1 == rows);
   always @(posedge rck) begin
     if (rrst) begin
       wp <= 0;
@@ -393,6 +375,8 @@ module trace_small #(
     endcase
   end
 endmodule
+
 /* verilator lint_on DECLFILENAME */
 /* verilator lint_on WIDTH */
 /* verilator lint_on UNUSED */
+/* verilator lint_on PINCONNECTEMPTY */

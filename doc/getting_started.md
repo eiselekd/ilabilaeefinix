@@ -5,7 +5,7 @@ one clock, 100 MHz. The files are `verilog/examples/one_domain_uart.v` and `veri
 
 ## 1. Put the trace into the design
 
-Add `verilog/rtl/trace_domain.v` and `verilog/rtl/trace_uart.v` to the project. The signals go side by side into `row`, 1 + 32 + 1 = 34 bits:
+Add the files of `verilog/rtl` to the project (`trace_jtag.v` only on an Intel FPGA). The signals go side by side into `row`, 1 + 32 + 1 = 34 bits:
 
 ```verilog
   wire [1:0] v, r, l;  wire [7:0] d0, d1;            // the ring: host -> t0 -> host
@@ -72,7 +72,7 @@ The tool waits. In this example that happens when the counter has passed the val
 
 ## A longer trace
 
-Write `trace_zdomain` in place of `trace_domain` (file `verilog/rtl/trace_zdomain.v`); its ports and the steps above stay the same. It
+Write `trace_zdomain` in place of `trace_domain` (it is in `verilog/rtl` too); its ports and the steps above stay the same. It
 stores the rows compressed. In a simulation of this example, where the counter pauses a quarter of the time, 1024 words of
 buffer held 6500 to 7200 rows, depending on where it began. How much it is depends on the signals: see `compression.md`.
 

@@ -2,7 +2,8 @@
 
 ilabilaeefinix is a small logic analyser which is compiled into your own FPGA design. It records internal signals at full clock
 speed into block RAM, stops around an event you choose and sends the result to a PC, where it can be viewed with GTKWave. It is
-written in plain Verilog-2001, so it does not depend on the tools or the IP cores of a particular FPGA vendor.
+written in plain Verilog-2001, so it does not depend on the tools or the IP cores of a particular FPGA vendor. The same units are also
+provided in VHDL.
 
 ## Features
 
@@ -12,8 +13,8 @@ written in plain Verilog-2001, so it does not depend on the tools or the IP core
   a Xilinx 7 series FPGA. A reduced version fits in an iCE40HX1K together with its UART.
 - An optional compressed buffer holds much longer traces when the signals are idle or repetitive. It accepts one sample per clock
   whatever the data is, so samples are never lost.
-- The trigger of the compressed version can be changed without recompiling the FPGA. It can be a simple comparison, or a state
-  machine written in Verilog which also selects the samples to keep.
+- The trigger can be loaded without recompiling the FPGA. It can be a simple comparison, or a state machine written in Verilog which
+  also selects the samples to keep.
 - The host program is a single Python file without any dependency. It writes VCD and CSV files.
 - The FPGA is connected with a UART, or with the USB-Blaster on Intel FPGAs when the board has no UART.
 - Ready to use bitstreams are provided for three boards, with the source code they were built from and the captures made with them.
@@ -21,7 +22,7 @@ written in plain Verilog-2001, so it does not depend on the tools or the IP core
 ## Example
 
 Assume that your design has the signals `enable`, `counter` (32 bits) and `signal0`, and that you want to know what happens when
-the counter reaches 0x40000. First, add the files `verilog/rtl/trace_domain.v` and `verilog/rtl/trace_uart.v` to your project and
+the counter reaches 0x40000. First, add the files of `verilog/rtl` to your project and
 connect the signals to the `row` input of a trace unit:
 
 ```verilog
@@ -39,7 +40,8 @@ connect the signals to the `row` input of a trace unit:
     .rsp_valid(v[1]), .rsp_ready(r[1]), .rsp_data(d1), .rsp_last(l[1]));
 ```
 
-`DIV` is the clock frequency divided by the baud rate, for example 868 for a 100 MHz clock and 115200 baud.
+The units share some modules which have files of their own, so it is easiest to add the whole directory. Only `trace_jtag.v` must be left
+out if your FPGA is not from Intel. `DIV` is the clock frequency divided by the baud rate, for example 868 for a 100 MHz clock and 115200 baud.
 
 Then give the names of the signals to the host program. This is done with a small JSON file (`verilog/examples/one_domain.json`)
 in which the signal connected to the lowest bits comes first:
@@ -113,9 +115,11 @@ explains the format with the bytes of a real capture.
 
 ## Triggers
 
-`trace_domain` compares the signals with one value, in which each bit can be ignored. `trace_zdomain` contains a tiny FPGA with 12
+`trace_domain` compares the signals with one value, in which each bit can be ignored. `trace_zdomain`, and `trace_domain` with the parameter
+`TRIGGER` set to 1, contain a tiny FPGA with 12
 lookup tables and 4 flip-flops, four comparators and a 16 bit counter. The host program compiles a trigger written in Verilog with
 yosys and loads it in this FPGA in the FPGA, so your design does not have to be compiled again.
+Without compression this adds about 470 LUTs and 590 flip-flops to the unit for 32 signals.
 
 The example `verilog/examples/bus_trigger` shows what this is good for. A master reads a status register at address 0x10 again and
 again. The answer normally comes after 3 clocks, but about once per second it takes 14 clocks. This fault cannot be found with a
@@ -221,6 +225,24 @@ bitstream stays as it is. To rebuild the bitstream itself, run `vivado -mode bat
 On the BeMicro SDK the USB-Blaster replaces the UART. The commands are the same, except that `--serial` is replaced with
 `--run ../../../host/jtag_line.py`. `verilog/examples/README.md` gives the details for each board.
 
+## VHDL
+
+The directory `vhdl` contains the same units and the same examples in VHDL-2008. The names, the generics and the ports are those of the
+Verilog version, with two differences. The signals of the ring which go in one direction are a record, `stream_frame_8_t` of the package
+`trace_pkg`, and the generic `ID` of `trace_small` is called `ID_P` because VHDL does not distinguish upper and lower case. A trace unit
+is therefore connected like this:
+
+```vhdl
+  t0 : entity work.trace_domain
+    generic map (W => 34, DEPTH => 1024, ID => x"00000001")
+    port map (ck => clk, row => row, en => '1', trig => '1', rck => clk, rrst => rst,
+              ri => cmd, ri_ready => cmd_ready, ro => rsp, ro_ready => rsp_ready);
+```
+
+The host program does not see any difference. The triggers are always written in Verilog, also when the design is in VHDL. The files can
+be read by Vivado, by Quartus II 12.1 and by yosys with ghdl. In the VHDL version, a size for which a signal would be only one bit wide is
+refused during the compilation.
+
 ## Supported boards
 
 | Board | FPGA | Tools | Clock | Connection |
@@ -230,8 +252,9 @@ On the BeMicro SDK the USB-Blaster replaces the UART. The commands are the same,
 | Arrow BeMicro SDK | Cyclone IV E | Quartus II 12.1 | 50 MHz | USB-Blaster |
 
 Every sample of the captures made on these boards was checked by a program. On the Arty, `trace_domain` was also tested at 160 MHz
-and `trace_zdomain` at 111 MHz. The latter is limited to about 124 MHz on this FPGA by its trigger. The bitstreams in
-`verilog/examples` were built from the files of this repository, and the checksums in each directory can be used to verify it.
+and `trace_zdomain` at 111 MHz. The latter is limited to about 124 MHz on this FPGA by its trigger. There are
+bitstreams and captures for the Verilog and for the VHDL version of each example. They were built from the files of this repository, and the
+checksums in each directory can be used to verify it.
 
 The code should work on other FPGAs because it only relies on a standard description of a block RAM with two clocks. yosys
 recognizes it for the Efinix, ECP5 and Gowin families too, but it has not been tested on such boards yet.
@@ -240,11 +263,15 @@ recognizes it for the Efinix, ECP5 and Gowin families too, but it has not been t
 
 | File | Description |
 |---|---|
-| `verilog/rtl/trace_domain.v` | Trace unit with a plain buffer. |
+| `verilog/rtl/trace_domain.v` | Trace unit with a plain buffer. With `TRIGGER` = 1 its trigger can be loaded. |
 | `verilog/rtl/trace_zdomain.v` | Trace unit with a compressed buffer and a loadable trigger. |
 | `verilog/rtl/trace_small.v` | Reduced trace unit for small FPGAs. The signals must use the readout clock and are limited to 64 bits. |
 | `verilog/rtl/trace_uart.v` | Connection to the PC with a UART. |
 | `verilog/rtl/trace_jtag.v` | Connection to the PC with the JTAG port of an Intel FPGA. |
+| `verilog/rtl/trace_nano.v` | The tiny FPGA, the comparators and the counter of the loadable trigger. |
+| `verilog/rtl/trace_ram.v` | The buffer. This is the module to replace if you want to use the RAM of a vendor. |
+| `verilog/rtl/trace_frames.v` | The frames and FIFOs used by `trace_uart.v` and `trace_jtag.v`. |
+| `vhdl/` | The same units and board examples in VHDL. |
 | `verilog/examples/` | Complete designs for the boards above with their bitstreams and captures, and smaller examples. |
 | `host/trace_host.py` | Host program (Python 3.8 or later). |
 | `host/trigger.py` | Compiler for the loadable triggers. It needs yosys. |

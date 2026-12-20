@@ -1,8 +1,8 @@
 # The loaded trigger: an FPGA in the FPGA
 
 A trace buffer needs to know two things about each row: is this the moment I am looking for, and is this row worth
-keeping? Wiring the answer into the design costs a new build for each new question. `trace_zdomain` instead contains a very
-small FPGA of its own. The question is written in Verilog, compiled to 420 bits in seconds, and sent over the same UART
+keeping? Wiring the answer into the design costs a new build for each new question. `trace_zdomain`, and `trace_domain` with
+`TRIGGER` = 1, instead contain a very small FPGA of their own. The question is written in Verilog, compiled to 420 bits in seconds, and sent over the same UART
 that reads the trace. The host FPGA's bitstream does not change.
 
 ## The way of a row
@@ -94,7 +94,8 @@ one. Only flip-flops go back. So the longest path is known when the host FPGA is
 trigger that will ever be loaded, and no trigger can be "too slow".
 
 The price: on an Arty A7-100T a unit with it runs at up to about 124 MHz, and the nano FPGA takes some hundred LUTs of the
-host for its 12.
+host for its 12. It is in the file `trace_nano.v`. With it, a `trace_domain` for 32 signals takes about 930 LUTs and 1340 flip-flops
+instead of 460 and 750; a `trace_zdomain`, which also compresses, about 2800 and 3100.
 
 ## A first example: an answer that comes too late
 

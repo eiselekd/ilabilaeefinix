@@ -13,175 +13,12 @@
 /* verilator lint_off WIDTH */
 /* verilator lint_off UNUSED */
 /* verilator lint_off PINCONNECTEMPTY */
-// one LUT4 with its pins' muxes: c = table, then four choices of S bits among 2^S sources
-module trace_luta (
-  input  wire [31:0] c,
-  input  wire [15:0] src,
-  output wire f
-);
-  wire [3:0] pin;
-  genvar g;
-  wire [15:0] tab = c[15:0];
-
-  generate for (g = 0; g < 4; g = g + 1) begin : pin_bits
-    assign pin[g] = src[c[4*g+16 +: 4]];
-  end endgenerate
-
-  assign f = tab[pin];
-endmodule
-
-// one LUT4 with its pins' muxes: c = table, then four choices of S bits among 2^S sources
-module trace_lutb (
-  input  wire [35:0] c,
-  input  wire [31:0] src,
-  output wire f
-);
-  wire [3:0] pin;
-  genvar g;
-  wire [15:0] tab = c[15:0];
-
-  generate for (g = 0; g < 4; g = g + 1) begin : pin_bits
-    assign pin[g] = src[c[5*g+16 +: 5]];
-  end endgenerate
-
-  assign f = tab[pin];
-endmodule
-
-module trace_fabric (
-  input  wire ck,
-  input  wire on,
-  input  wire step,
-  input  wire [419:0] cfg,
-  input  wire [3:0] m,
-  input  wire x,
-  input  wire z,
-  output wire [3:0] o
-);
-  reg  [3:0] q;
-  wire [7:0] f0;
-  wire [3:0] f1;
-  reg  [31:0] s2r;
-  genvar g;
-  wire [15:0] s0 = {5'd0, q, z, x, m, 1'd0};
-  wire [31:0] s1 = {13'd0, f0, q, z, x, m, 1'd0};
-  wire [31:0] s2 = {8'd0, 1'd1, f1, f0, q, z, x, m, 1'd0};
-  wire [31:0] s3 = {12'd0, 1'd1, f0, q, z, x, m, 1'd0};
-
-  generate for (g = 0; g < 8; g = g + 1) begin : as
-    trace_luta u (
-      .c(cfg[32*g +: 32]),
-      .src(s0),
-      .f(f0[g])
-    );
-  end endgenerate
-
-  generate for (g = 0; g < 4; g = g + 1) begin : bs
-    trace_lutb u (
-      .c(cfg[36*g+256 +: 36]),
-      .src(s1),
-      .f(f1[g])
-    );
-  end endgenerate
-
-  assign o[0] = s2r[cfg[404:400]];
-  assign o[1] = s2r[cfg[409:405]];
-  assign o[2] = s3[cfg[414:410]];
-  assign o[3] = s3[cfg[419:415]];
-
-  always @(posedge ck) begin
-    // trig and store: a clock behind ld and dec
-    s2r <= s2;
-  end
-
-  always @(posedge ck) begin
-    if (!on) q <= 0;
-    else if (step) q <= f1;
-  end
-endmodule
-
-// as trace_sample, the row two clocks later
-module trace_nano #(
-  parameter RB = 4
-) (
-  input  wire ck,
-  input  wire [8*RB-1:0] x,
-  input  wire en,
-  input  wire trig,
-  input  wire arm,
-  input  wire frc,
-  input  wire [31:0] tgray,
-  input  wire [8*(8*RB + 55)-1:0] cfg,
-  output reg  on,
-  output reg  frcd,
-  output reg  [31:0] tg,
-  output reg  [8*RB-1:0] row,
-  output reg  v,
-  output reg  hit
-);
-  localparam CB = 8*RB + 55;   // bytes of the trigger's settings
-  reg  [8*RB-1:0] r1, r2, r3;
-  reg  e3, e1, e2, x1, x2;
-  reg  [3:0] m;
-  reg  on3;
-  reg  [15:0] cnt;
-  reg  z;
-  wire [3:0] y;
-  reg  arm_c_sync0, arm_c, frc_c_sync0;
-  reg  [31:0] tg_c_sync0;
-  wire [15:0] load = cfg[8*CB-425:8*CB-440];
-  wire [419:0] fc = cfg[8*CB-5:8*CB-424];
-
-  integer i;
-  always @(posedge ck) begin
-    arm_c_sync0 <= arm;
-    arm_c <= arm_c_sync0;
-    frc_c_sync0 <= frc;
-    frcd <= frc_c_sync0;
-    tg_c_sync0 <= tgray;
-    tg <= tg_c_sync0;
-    r1 <= x;
-    r2 <= r1;
-    r3 <= r2;
-    row <= r3;
-    e1 <= en;
-    e2 <= e1;
-    x1 <= trig;
-    x2 <= x1;
-    for (i = 0; i < 4; i = i + 1) m[i] <= ((r1 ^ cfg[16*RB*i +: 8*RB]) & cfg[16*RB*i+8*RB +: 8*RB]) == 0;
-    on3 <= arm_c;
-    on <= arm_c && on3;
-    e3 <= arm_c && e2;
-    // the trigger's row is always kept
-    v <= arm_c && e3 && (y[0] || y[1]);
-    hit <= arm_c && e3 && y[0];
-  end
-
-  // y: trig, store, ld, dec
-  trace_fabric f (
-    .ck(ck),
-    .on(arm_c),
-    .step(e2),
-    .cfg(fc),
-    .m(m),
-    .x(x2),
-    .z(z),
-    .o(y)
-  );
-
-  always @(posedge ck) begin
-    if (!arm_c || (e2 && y[2])) begin
-      cnt <= load;
-      z <= load == 0;
-    end else if (e2 && y[3] && !z) begin
-      cnt <= cnt - 1'b1;
-      z <= cnt == 1;
-    end
-  end
-endmodule
+// needs trace_nano.v
+// needs trace_ram.v
 
 // THE SQUEEZE: N bytes, each there or not (0 when not), closed up to the low end in clog2(N) clocks; their number beside
 // them.  Pairs of groups are joined, the upper moved down to the end of the lower.  t: T bits that ride along.
-module trace_squeeze_b4 (
+module trace_squeeze_n16 (
   input  wire ck,
   input  wire [127:0] b,
   input  wire [15:0] v,
@@ -273,7 +110,7 @@ endmodule
 
 // THE SQUEEZE: N bytes, each there or not (0 when not), closed up to the low end in clog2(N) clocks; their number beside
 // them.  Pairs of groups are joined, the upper moved down to the end of the lower.  t: T bits that ride along.
-module trace_squeeze_b8 (
+module trace_squeeze_n21 (
   input  wire ck,
   input  wire [167:0] b,
   input  wire [20:0] v,
@@ -406,7 +243,7 @@ endmodule
 
 // THE SQUEEZE: N bytes, each there or not (0 when not), closed up to the low end in clog2(N) clocks; their number beside
 // them.  Pairs of groups are joined, the upper moved down to the end of the lower.  t: T bits that ride along.
-module trace_squeeze_b16 (
+module trace_squeeze_n30 (
   input  wire ck,
   input  wire [239:0] b,
   input  wire [29:0] v,
@@ -574,7 +411,7 @@ endmodule
 
 // THE SQUEEZE: N bytes, each there or not (0 when not), closed up to the low end in clog2(N) clocks; their number beside
 // them.  Pairs of groups are joined, the upper moved down to the end of the lower.  t: T bits that ride along.
-module trace_squeeze_b32 (
+module trace_squeeze_n48 (
   input  wire ck,
   input  wire [383:0] b,
   input  wire [47:0] v,
@@ -831,9 +668,69 @@ module trace_squeeze_b32 (
   end
 endmodule
 
+// THE SQUEEZE: N bytes, each there or not (0 when not), closed up to the low end in clog2(N) clocks; their number beside
+// them.  Pairs of groups are joined, the upper moved down to the end of the lower.  t: T bits that ride along.
+module trace_squeeze #(
+  parameter N = 16
+) (
+  input  wire ck,
+  input  wire [8*N-1:0] b,
+  input  wire [N-1:0] v,
+  input  wire [1:0] t,
+  output wire [8*N-1:0] o,
+  output wire [$clog2(N+1)-1:0] n,
+  output wire [1:0] ot
+);
+  generate
+    if (N == 16) begin : n16
+      trace_squeeze_n16 u (
+        .ck(ck),
+        .b(b),
+        .v(v),
+        .t(t),
+        .o(o),
+        .n(n),
+        .ot(ot)
+      );
+    end else if (N == 21) begin : n21
+      trace_squeeze_n21 u (
+        .ck(ck),
+        .b(b),
+        .v(v),
+        .t(t),
+        .o(o),
+        .n(n),
+        .ot(ot)
+      );
+    end else if (N == 30) begin : n30
+      trace_squeeze_n30 u (
+        .ck(ck),
+        .b(b),
+        .v(v),
+        .t(t),
+        .o(o),
+        .n(n),
+        .ot(ot)
+      );
+    end else if (N == 48) begin : n48
+      trace_squeeze_n48 u (
+        .ck(ck),
+        .b(b),
+        .v(v),
+        .t(t),
+        .o(o),
+        .n(n),
+        .ot(ot)
+      );
+    end else begin : refused_size
+      N_must_be_16_21_30_48 refused ();
+    end
+  endgenerate
+endmodule
+
 // on: armed (low clears everything); v: a row in this clock; fin: the last clock of the capture; cyc: its number.
 // Words go to the RAM at we / wa / wd; `left` is 1 when a block is left; done: all is written, dir / blk / wrap stand.
-module trace_delta_b4 #(
+module trace_delta_rb4 #(
   parameter AW = 10
 ) (
   input  wire ck,
@@ -851,7 +748,7 @@ module trace_delta_b4 #(
   output reg  [2:0] blk,
   output reg  wrap
 );
-  localparam BW = (1 << (AW-3));   // words of a block
+  localparam BW = 1 << (AW - 3);   // words of a block
   // few words left in the block
   reg  near;
   reg  [7:0] gc;
@@ -1051,7 +948,7 @@ module trace_delta_b4 #(
   end
 
   // the squeeze
-  trace_squeeze_b4 z (
+  trace_squeeze #(.N(16)) z (
     .ck(ck),
     .b(b),
     .v(bv),
@@ -1072,7 +969,7 @@ module trace_delta_b4 #(
 
   integer i_1;
   always @(posedge ck) begin
-    near <= bp >= (BW-15);
+    near <= bp >= BW-15;
     if (!on) begin
       acc <= 0;
       bp <= 0;
@@ -1100,8 +997,8 @@ endmodule
 
 // on: armed (low clears everything); v: a row in this clock; fin: the last clock of the capture; cyc: its number.
 // Words go to the RAM at we / wa / wd; `left` is 1 when a block is left; done: all is written, dir / blk / wrap stand.
-module trace_delta_b8 #(
-  parameter AW = 10
+module trace_delta_rb8 #(
+  parameter AW = 12
 ) (
   input  wire ck,
   input  wire on,
@@ -1118,7 +1015,7 @@ module trace_delta_b8 #(
   output reg  [2:0] blk,
   output reg  wrap
 );
-  localparam BW = (1 << (AW-3));   // words of a block
+  localparam BW = 1 << (AW - 3);   // words of a block
   // few words left in the block
   reg  near;
   reg  [7:0] gc;
@@ -1320,7 +1217,7 @@ module trace_delta_b8 #(
   end
 
   // the squeeze
-  trace_squeeze_b8 z (
+  trace_squeeze #(.N(21)) z (
     .ck(ck),
     .b(b),
     .v(bv),
@@ -1341,7 +1238,7 @@ module trace_delta_b8 #(
 
   integer i_1;
   always @(posedge ck) begin
-    near <= bp >= (BW-16);
+    near <= bp >= BW-16;
     if (!on) begin
       acc <= 0;
       bp <= 0;
@@ -1369,8 +1266,8 @@ endmodule
 
 // on: armed (low clears everything); v: a row in this clock; fin: the last clock of the capture; cyc: its number.
 // Words go to the RAM at we / wa / wd; `left` is 1 when a block is left; done: all is written, dir / blk / wrap stand.
-module trace_delta_b16 #(
-  parameter AW = 10
+module trace_delta_rb16 #(
+  parameter AW = 12
 ) (
   input  wire ck,
   input  wire on,
@@ -1387,7 +1284,7 @@ module trace_delta_b16 #(
   output reg  [2:0] blk,
   output reg  wrap
 );
-  localparam BW = (1 << (AW-3));   // words of a block
+  localparam BW = 1 << (AW - 3);   // words of a block
   // few words left in the block
   reg  near;
   reg  [7:0] gc;
@@ -1590,7 +1487,7 @@ module trace_delta_b16 #(
   end
 
   // the squeeze
-  trace_squeeze_b16 z (
+  trace_squeeze #(.N(30)) z (
     .ck(ck),
     .b(b),
     .v(bv),
@@ -1611,7 +1508,7 @@ module trace_delta_b16 #(
 
   integer i_1;
   always @(posedge ck) begin
-    near <= bp >= (BW-16);
+    near <= bp >= BW-16;
     if (!on) begin
       acc <= 0;
       bp <= 0;
@@ -1639,8 +1536,8 @@ endmodule
 
 // on: armed (low clears everything); v: a row in this clock; fin: the last clock of the capture; cyc: its number.
 // Words go to the RAM at we / wa / wd; `left` is 1 when a block is left; done: all is written, dir / blk / wrap stand.
-module trace_delta_b32 #(
-  parameter AW = 10
+module trace_delta_rb32 #(
+  parameter AW = 11
 ) (
   input  wire ck,
   input  wire on,
@@ -1657,7 +1554,7 @@ module trace_delta_b32 #(
   output reg  [2:0] blk,
   output reg  wrap
 );
-  localparam BW = (1 << (AW-3));   // words of a block
+  localparam BW = 1 << (AW - 3);   // words of a block
   // few words left in the block
   reg  near;
   reg  [7:0] gc;
@@ -1863,7 +1760,7 @@ module trace_delta_b32 #(
   end
 
   // the squeeze
-  trace_squeeze_b32 z (
+  trace_squeeze #(.N(48)) z (
     .ck(ck),
     .b(b),
     .v(bv),
@@ -1884,7 +1781,7 @@ module trace_delta_b32 #(
 
   integer i_1;
   always @(posedge ck) begin
-    near <= bp >= (BW-17);
+    near <= bp >= BW-17;
     if (!on) begin
       acc <= 0;
       bp <= 0;
@@ -1910,12 +1807,109 @@ module trace_delta_b32 #(
   end
 endmodule
 
+// on: armed (low clears everything); v: a row in this clock; fin: the last clock of the capture; cyc: its number.
+// Words go to the RAM at we / wa / wd; `left` is 1 when a block is left; done: all is written, dir / blk / wrap stand.
+module trace_delta #(
+  parameter RB = 4,
+  parameter AW = 10,
+  parameter WB = 15
+) (
+  input  wire ck,
+  input  wire on,
+  input  wire [8*RB-1:0] row,
+  input  wire v,
+  input  wire fin,
+  input  wire [31:0] cyc,
+  output wire we,
+  output wire [AW-1:0] wa,
+  output wire [8*WB-1:0] wd,
+  output wire left,
+  output wire done,
+  output wire [127:0] dir,
+  output wire [2:0] blk,
+  output wire wrap
+);
+  generate
+    if (RB == 4) begin : rb4
+      trace_delta_rb4 #(.AW(AW)) u (
+        .ck(ck),
+        .on(on),
+        .row(row),
+        .v(v),
+        .fin(fin),
+        .cyc(cyc),
+        .we(we),
+        .wa(wa),
+        .wd(wd),
+        .left(left),
+        .done(done),
+        .dir(dir),
+        .blk(blk),
+        .wrap(wrap)
+      );
+    end else if (RB == 8) begin : rb8
+      trace_delta_rb8 #(.AW(AW)) u (
+        .ck(ck),
+        .on(on),
+        .row(row),
+        .v(v),
+        .fin(fin),
+        .cyc(cyc),
+        .we(we),
+        .wa(wa),
+        .wd(wd),
+        .left(left),
+        .done(done),
+        .dir(dir),
+        .blk(blk),
+        .wrap(wrap)
+      );
+    end else if (RB == 16) begin : rb16
+      trace_delta_rb16 #(.AW(AW)) u (
+        .ck(ck),
+        .on(on),
+        .row(row),
+        .v(v),
+        .fin(fin),
+        .cyc(cyc),
+        .we(we),
+        .wa(wa),
+        .wd(wd),
+        .left(left),
+        .done(done),
+        .dir(dir),
+        .blk(blk),
+        .wrap(wrap)
+      );
+    end else if (RB == 32) begin : rb32
+      trace_delta_rb32 #(.AW(AW)) u (
+        .ck(ck),
+        .on(on),
+        .row(row),
+        .v(v),
+        .fin(fin),
+        .cyc(cyc),
+        .we(we),
+        .wa(wa),
+        .wd(wd),
+        .left(left),
+        .done(done),
+        .dir(dir),
+        .blk(blk),
+        .wrap(wrap)
+      );
+    end else begin : refused_size
+      RB_must_be_4_8_16_32 refused ();
+    end
+  endgenerate
+endmodule
+
 // the buffer holds the blocks of trace_delta, with row matches over HIST rows.  The capture ends `post` rows after the trigger, or when six blocks have
 // been left since: the trigger's own block is always kept.  ext: the rows stored after the trigger, the blocks' lengths
 module trace_zcapture #(
   parameter RB = 4,
-  parameter DEPTH = 1024,
-  parameter AW = 10
+  parameter AW = 10,
+  parameter WB = 15
 ) (
   input  wire ck,
   input  wire on,
@@ -1937,12 +1931,10 @@ module trace_zcapture #(
   output wire [159:0] ext,
   output wire we,
   output wire [AW-1:0] wa,
-  output wire [8*(RB + 7 + ((RB > 23) ? (RB+9)/8 : 4))-1:0] wd
+  output wire [8*WB-1:0] wd
 );
-  localparam BW = (1 << (AW-3));   // words of a block
-  localparam WB = RB + 7 + ((RB > 23) ? (RB+9)/8 : 4);   // bytes of a RAM word: the most a clock makes
-  localparam [AW+1-1:0] K0 = DEPTH;
-  localparam [AW+1-1:0] K1 = BW;
+  localparam [AW:0] K0 = 1 << AW;
+  localparam [AW:0] K1 = 1 << (AW - 3);
   reg  stop;
   reg  [31:0] pst, aft;
   reg  seen;
@@ -1956,7 +1948,7 @@ module trace_zcapture #(
   wire enough = (st && ((seen && aft + 1'b1 == pst) || (!seen && hit && pst == 0))) || (seen && nl == 6);
   wire fin = go && (enough || frcd);
 
-  trace_delta #(.RB(RB), .AW(AW)) d (
+  trace_delta #(.RB(RB), .AW(AW), .WB(WB)) d (
     .ck(ck),
     .on(on),
     .row(row),
@@ -2011,33 +2003,14 @@ module trace_zcapture #(
   end
 endmodule
 
-module trace_zram #(
-  parameter RB = 4,
-  parameter DEPTH = 1024,
-  parameter AW = 10
-) (
-  input  wire ck,
-  input  wire we,
-  input  wire [AW-1:0] wa,
-  input  wire [8*(RB + 7 + ((RB > 23) ? (RB+9)/8 : 4))-1:0] wd,
-  input  wire rck,
-  input  wire [AW-1:0] ra,
-  output reg  [8*(RB + 7 + ((RB > 23) ? (RB+9)/8 : 4))-1:0] q
-);
-  localparam WB = RB + 7 + ((RB > 23) ? (RB+9)/8 : 4);   // bytes of a RAM word: the most a clock makes
-  (* ram_style = "block" *) reg [8*WB-1:0] m [0:DEPTH-1];
-
-  always @(posedge ck) if (we) m[wa] <= wd;
-
-  always @(posedge rck) q <= m[ra];
-endmodule
-
 // THE READOUT SIDE: everything in `rck`.  It keeps the settings, speaks the ring's frames and reads the RAM; inputs
 // marked async come from the traced side, `res` standing still while `done` is up.
 module trace_zport #(
-  parameter RB = 4,
-  parameter [31:0] ID = 32'd0,
-  parameter AW = 10
+  parameter W = 32,
+  parameter MW = 120,
+  parameter CB = 87,
+  parameter AW = 10,
+  parameter [31:0] ID = 32'd0
 ) (
   input  wire rck,
   input  wire rrst,
@@ -2052,7 +2025,7 @@ module trace_zport #(
   output reg  oarm,
   output reg  ofrc,
   output reg  [31:0] otg,
-  output reg  [8*(8*RB + 55)-1:0] ocfg,
+  output reg  [8*CB-1:0] ocfg,
   output reg  [31:0] opost,
   input  wire busy,
   input  wire done,
@@ -2065,21 +2038,19 @@ module trace_zport #(
   input  wire [31:0] res_t1,
   input  wire [159:0] ext,
   output wire [AW-1:0] ra,
-  input  wire [8*(RB + 7 + ((RB > 23) ? (RB+9)/8 : 4))-1:0] q
+  input  wire [MW-1:0] q
 );
-  localparam WB = RB + 7 + ((RB > 23) ? (RB+9)/8 : 4);   // bytes of a RAM word: the most a clock makes
-  localparam CB = 8*RB + 55;   // bytes of the trigger's settings
-  localparam MR = (WB > 64) ? 1 : 64/WB;   // words in a DATA frame
-  localparam SB = ((WB > 39) ? WB : 39) + 1;   // bytes of the sender's shift register
+  localparam QB = (MW + 7)/8;   // bytes of a RAM word: a row, or with compression what comes of one
+  localparam AB = 4;   // bytes of ARM's `post`
+  localparam MR = (64/QB > 1) ? 64/QB : 1;   // words in a DATA frame
+  localparam HB = 39;   // bytes of HEAD
+  localparam SB = ((HB > QB) ? HB : QB) + 1;   // the sender's shift register: the longest header or a word, and a byte of padding
   localparam [7:0] AW_8 = AW;
-  localparam [15:0] K1 = 8*RB;
+  localparam [15:0] W_16 = W;
   localparam ERR_UNKNOWN = 1, ERR_ARMED = 2, ERR_EMPTY = 3, ERR_LENGTH = 4;
   localparam OP_INFO = 0, OP_LOAD = 1, OP_ARM = 2, OP_FORCE = 3, OP_DISARM = 4, OP_SEND = 5;
   localparam [7:0] RE_INFO = 8'h10, RE_HEAD = 8'h11, RE_DATA = 8'h12, RE_ERROR = 8'h13;
   localparam [7:0] TRACE_VERSION = 8'd1;
-  localparam QB = WB;   // bytes of a RAM word: a row, or with compression what comes of one
-  localparam AB = 4;   // bytes of ARM's `post`
-  localparam HB = 39;   // bytes of HEAD
   localparam [3:0]
     S_IDLE = 4'd0, S_HOP = 4'd1, S_PASS = 4'd2, S_HOP0 = 4'd3, S_OP = 4'd4, S_ARGS = 4'd5,
     S_EXEC = 4'd6, S_PICK = 4'd7, S_PUT = 4'd8, S_WORD = 4'd9;
@@ -2261,7 +2232,7 @@ module trace_zport #(
             n <= 4;
             perr <= 0;
           end else if (pinfo) begin
-            sh <= {{(8*SB-92){1'b0}}, done_r, busy_r, oarm, want, 8'd33, AW_8, K1, ID, TRACE_VERSION, RE_INFO, 8'h80};
+            sh <= {{(8*SB-92){1'b0}}, done_r, busy_r, oarm, want, 8'd33, AW_8, W_16, ID, TRACE_VERSION, RE_INFO, 8'h80};
             n <= 12;
             pinfo <= 0;
           end else if (phead) begin
@@ -2286,7 +2257,7 @@ module trace_zport #(
           end
         // the word at k, read since k was set
         S_WORD: begin
-          sh <= {{(8*SB-8*WB){1'b0}}, q};
+          sh <= {{(8*SB-MW){1'b0}}, q};
           n <= QB;
           k <= k + 1'b1;
           if (k + 1'b1 == res_cnt) pdata <= 0;
@@ -2331,13 +2302,13 @@ module trace_zport #(
   end
 endmodule
 
-module trace_zcore #(
-  parameter RB = 4,
+module trace_zdomain_core #(
+  parameter W = 32,
   parameter DEPTH = 1024,
   parameter [31:0] ID = 32'd0
 ) (
   input  wire ck,
-  input  wire [8*RB-1:0] row,
+  input  wire [W-1:0] row,
   input  wire en,
   input  wire trig,
   input  wire rck,
@@ -2351,16 +2322,18 @@ module trace_zcore #(
   output wire ro_valid,
   input  wire ro_ready
 );
-  localparam AW = $clog2(DEPTH);   // bits of a RAM address
-  localparam WB = RB + 7 + ((RB > 23) ? (RB+9)/8 : 4);   // bytes of a RAM word: the most a clock makes
+  localparam AW = $clog2(DEPTH);
+  localparam RB = (W + 7)/8;
+  localparam WB = RB + 1 + (((RB + 9)/8 > 4) ? (RB + 9)/8 : 4) + 6;
   localparam CB = 8*RB + 55;   // bytes of the trigger's settings
+  localparam MW = 8*WB;   // bits of a RAM word
   wire arm, frc;
   wire [31:0] tgr;
   wire [8*CB-1:0] cfg;
   wire [31:0] post;
   wire on, frcd;
   wire [31:0] tg;
-  wire [8*RB-1:0] r2;
+  wire [W-1:0] r2;
   wire v, hit, busy, done, res_forced;
   wire [AW-1:0] res_wp;
   wire [AW:0] res_cnt;
@@ -2371,11 +2344,11 @@ module trace_zcore #(
   wire [159:0] ext;
   wire we;
   wire [AW-1:0] wa;
-  wire [8*WB-1:0] wd;
+  wire [MW-1:0] wd;
   wire [AW-1:0] ra;
-  wire [8*WB-1:0] q;
+  wire [MW-1:0] q;
 
-  trace_nano #(.RB(RB)) s (
+  trace_nano #(.W(W), .RB(RB)) s (
     .ck(ck),
     .x(row),
     .en(en),
@@ -2392,7 +2365,7 @@ module trace_zcore #(
     .hit(hit)
   );
 
-  trace_zcapture #(.RB(RB), .DEPTH(DEPTH), .AW(AW)) c (
+  trace_zcapture #(.RB(RB), .AW(AW), .WB(WB)) c (
     .ck(ck),
     .on(on),
     .frcd(frcd),
@@ -2416,7 +2389,7 @@ module trace_zcore #(
     .wd(wd)
   );
 
-  trace_zram #(.RB(RB), .DEPTH(DEPTH), .AW(AW)) b (
+  trace_ram #(.W(MW), .DEPTH(DEPTH), .AW(AW)) b (
     .ck(ck),
     .we(we),
     .wa(wa),
@@ -2426,7 +2399,7 @@ module trace_zcore #(
     .q(q)
   );
 
-  trace_zport #(.RB(RB), .ID(ID), .AW(AW)) p (
+  trace_zport #(.W(W), .MW(MW), .CB(CB), .AW(AW), .ID(ID)) p (
     .rck(rck),
     .rrst(rrst),
     .ri_data(ri_data),
@@ -2457,44 +2430,6 @@ module trace_zcore #(
   );
 endmodule
 
-// on: armed (low clears everything); v: a row in this clock; fin: the last clock of the capture; cyc: its number.
-// Words go to the RAM at we / wa / wd; `left` is 1 when a block is left; done: all is written, dir / blk / wrap stand.
-module trace_delta #(
-  parameter RB = 4,
-  parameter AW = 10
-) (
-  input  wire ck,
-  input  wire on,
-  input  wire [8*RB-1:0] row,
-  input  wire v,
-  input  wire fin,
-  input  wire [31:0] cyc,
-  output wire we,
-  output wire [AW-1:0] wa,
-  output wire [8*(RB + 7 + ((RB > 23) ? (RB+9)/8 : 4))-1:0] wd,
-  output wire left,
-  output wire done,
-  output wire [127:0] dir,
-  output wire [2:0] blk,
-  output wire wrap
-);
-  localparam WB = RB + 7 + ((RB > 23) ? (RB+9)/8 : 4);   // bytes of a RAM word: the most a clock makes
-  generate
-    if (RB == 4) begin : b4
-      trace_delta_b4 #(.AW(AW)) u (.ck(ck), .on(on), .row(row), .v(v), .fin(fin), .cyc(cyc), .we(we), .wa(wa), .wd(wd), .left(left), .done(done), .dir(dir), .blk(blk), .wrap(wrap));
-    end
-    else if (RB == 8) begin : b8
-      trace_delta_b8 #(.AW(AW)) u (.ck(ck), .on(on), .row(row), .v(v), .fin(fin), .cyc(cyc), .we(we), .wa(wa), .wd(wd), .left(left), .done(done), .dir(dir), .blk(blk), .wrap(wrap));
-    end
-    else if (RB == 16) begin : b16
-      trace_delta_b16 #(.AW(AW)) u (.ck(ck), .on(on), .row(row), .v(v), .fin(fin), .cyc(cyc), .we(we), .wa(wa), .wd(wd), .left(left), .done(done), .dir(dir), .blk(blk), .wrap(wrap));
-    end
-    else if (RB == 32) begin : b32
-      trace_delta_b32 #(.AW(AW)) u (.ck(ck), .on(on), .row(row), .v(v), .fin(fin), .cyc(cyc), .we(we), .wa(wa), .wd(wd), .left(left), .done(done), .dir(dir), .blk(blk), .wrap(wrap));
-    end
-  endgenerate
-endmodule
-
 module trace_zdomain #(
   parameter W = 32,
   parameter DEPTH = 1024,
@@ -2506,37 +2441,39 @@ module trace_zdomain #(
   input  wire trig,
   input  wire rck,
   input  wire rrst,
-  input  wire ri_valid,
-  output wire ri_ready,
   input  wire [7:0] ri_data,
   input  wire ri_last,
-  output wire ro_valid,
-  input  wire ro_ready,
+  input  wire ri_valid,
+  output wire ri_ready,
   output wire [7:0] ro_data,
-  output wire ro_last
+  output wire ro_last,
+  output wire ro_valid,
+  input  wire ro_ready
 );
-  localparam RB = (W <= 32) ? 4 : (W <= 64) ? 8 : (W <= 128) ? 16 : 32;   // bytes of a row as it is kept
-  wire [8*RB-1:0] r = row;
-  trace_zcore #(.RB(RB), .DEPTH(DEPTH), .ID(ID)) u (
+  localparam W_CORE = (W <= 32) ? 32 : (W <= 64) ? 64 : (W <= 128) ? 128 : 256;   // the size it is kept at
+  wire [W_CORE-1:0] row_core = row;
+  trace_zdomain_core #(.W(W_CORE), .DEPTH(DEPTH), .ID(ID)) u (
     .ck(ck),
-    .row(r),
+    .row(row_core),
     .en(en),
     .trig(trig),
     .rck(rck),
     .rrst(rrst),
-    .ri_valid(ri_valid),
-    .ri_ready(ri_ready),
     .ri_data(ri_data),
     .ri_last(ri_last),
-    .ro_valid(ro_valid),
-    .ro_ready(ro_ready),
+    .ri_valid(ri_valid),
+    .ri_ready(ri_ready),
     .ro_data(ro_data),
-    .ro_last(ro_last)
+    .ro_last(ro_last),
+    .ro_valid(ro_valid),
+    .ro_ready(ro_ready)
   );
-  generate if (W > 256) begin : too_wide
-    trace_zdomain_W_is_at_most_256 refused ();
+  generate if (!(W <= 256)) begin : refused_size
+    W_must_be_256_or_less refused ();
   end endgenerate
 endmodule
+
 /* verilator lint_on DECLFILENAME */
 /* verilator lint_on WIDTH */
 /* verilator lint_on UNUSED */
+/* verilator lint_on PINCONNECTEMPTY */

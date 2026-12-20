@@ -1,6 +1,6 @@
 # vivado -mode batch -source build.tcl      (run in this directory)
 set rtl [expr {[info exists ::env(RTL)] ? $::env(RTL) : "../../../../rtl"}]
-foreach u {trace_zdomain trace_uart} { read_verilog $rtl/$u.v }
+foreach u {trace_frames trace_uart trace_nano trace_ram trace_zdomain} { read_verilog $rtl/$u.v }
 read_verilog top.v
 read_xdc top.xdc
 synth_design -top one_domain_arty -part xc7a100tcsg324-1
